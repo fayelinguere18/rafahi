@@ -372,6 +372,7 @@ button.go:hover{background:#34503c}
         <tbody id="sBody"></tbody>
       </table>
       <div class="empty" id="sEmpty" hidden>Aucun article en stock pour ce type.</div>
+      <div class="empty" id="sSetupP" hidden>Le stock pantoufles n'est pas encore créé.<br><br><button class="b go" id="setupPant">Créer le stock pantoufles (9 couleurs)</button></div>
       <div class="empty" id="sSetup" hidden>Le stock mastectomie n'est pas encore créé.<br><br><button class="b go" id="setupMast">Créer le stock (S à 4XL, Beige, Rose, Noir, Bleu, gauche et droit)</button></div>
     </div>
     <div class="bar tools">
@@ -390,6 +391,8 @@ button.go:hover{background:#34503c}
 var API="https://rafahi-relais.fayelinguere18.workers.dev";
 var DEFAULT_TYPE="Softia";
 var MAST_TYPE="Mastectomie";
+var PANT_TYPE="Pantoufles";
+var PANT_COLORS=["Beige","Noir","Kaki","Vert","Gris","Bleu","Noir/Blanc","Gris/Noir","Marron"];
 /* Période des précommandes mastectomie (format AAAA-MM-JJ). À modifier ici si les dates changent. */
 var PRE_START="2026-10-28";
 var PRE_END="2026-11-13";
@@ -513,6 +516,7 @@ function allTypes(){
   var t=[DEFAULT_TYPE];
   orders.forEach(function(o){var x=typeOf(o);if(t.indexOf(x)<0)t.push(x);});
   stock.forEach(function(it){var x=typeOf(it);if(t.indexOf(x)<0)t.push(x);});
+  if(t.indexOf(PANT_TYPE)<0)t.push(PANT_TYPE);
   if(t.indexOf(curType)<0)t.push(curType);
   return t;
 }
@@ -633,7 +637,8 @@ function summary(){
   var art=0,enc=0,nb=0,paid=0,paidN=0;
   var av=sub==="avenir";
   $("lA").textContent=av?"Clientes en attente":"Clientes à livrer";
-  $("lB").textContent=av?"Articles commandés":"Articles à livrer";
+  var pant=curType===PANT_TYPE;
+  $("lB").textContent=av?(pant?"Paires commandées":"Articles commandés"):(pant?"Paires à livrer":"Articles à livrer");
   $("lC").textContent=av?"Total des commandes":"À encaisser";
   ordersView(curType).forEach(function(o){
     if(o.paiement==="Payé"&&((o.livraison===AV)===av)){paid+=parseNum(o.total)||0;paidN++;}
@@ -786,8 +791,11 @@ function row(o,rank,mode){
     cell(tr,dateInput(o,"dateCommande",true));
   }
   cell(tr,ed(o,"cliente","Nom",{bold:true}));
-  cell(tr,ed(o,"tailles","M (5 000)",{multi:true}));
-  cell(tr,ed(o,"couleurs","M : noir",{multi:true}));
+  var pant=curType===PANT_TYPE;
+  cell(tr,ed(o,"tailles",pant?"38":"M (5 000)",{multi:true}));
+  var cc=pant?colorPicker(o,PANT_COLORS):ed(o,"couleurs","M : noir",{multi:true});
+  if(pant)cc.style.minWidth="210px";
+  cell(tr,cc);
   cell(tr,ed(o,"qte","0",{num:true}),"n");
   cell(tr,ed(o,"total","0",{num:true,bold:true}),"n");
   cell(tr,pill(o,"paiement",PAY,false));
@@ -813,13 +821,14 @@ function renderHead(){
   var cols=sub==="avenir"
     ?["Ordre","Commandée le","Cliente","Tailles (prix)","Couleurs","Qté","Total","Paiement","Téléphone","Informée","Motif (si pas pris)","Livraison",""]
     :["Cliente","Tailles (prix)","Couleurs","Qté","Total","Paiement","Livraison","Adresse","Livrer le","Téléphone",""];
+  if(curType===PANT_TYPE)cols=cols.map(function(c){return c==="Tailles (prix)"?"Pointure":c==="Qté"?"Paires":c;});
   var head=$("oHead");
   head.innerHTML="";
   var tr=document.createElement("tr");
   cols.forEach(function(c){
     var th=document.createElement("th");
     th.textContent=c;
-    if(c==="Qté"||c==="Total")th.className="n";
+    if(c==="Qté"||c==="Paires"||c==="Total")th.className="n";
     if(c==="")th.className="xcol";
     tr.appendChild(th);
   });
@@ -1062,11 +1071,11 @@ function sizeSelect(o){
 
 var MCOLORS=["Rose","Noir","Beige","Bleu"];
 
-function colorPicker(o){
+function colorPicker(o,list){
   var box=document.createElement("div");
   box.className="chips";
   var chosen=(o.couleurs||"").split(",").map(function(c){return cleanName(c);}).filter(function(c){return c;});
-  var all=MCOLORS.slice();
+  var all=(list||MCOLORS).slice();
   chosen.forEach(function(c){
     if(!all.some(function(a){return a.toLowerCase()===c.toLowerCase();}))all.push(c);
   });
@@ -1628,7 +1637,7 @@ function renderMastStock(){
 }
 
 function renderStock(){
-  if(isMast()){renderMastStock();return;}
+  if(isMast()){$("sSetupP").hidden=true;renderMastStock();return;}
   $("sSetup").hidden=true;
   var items=stockOf(curType);
   var colors=distinct(items,"couleur");
@@ -1638,7 +1647,8 @@ function renderStock(){
   var head=$("sHead"),body=$("sBody");
   head.innerHTML="";
   body.innerHTML="";
-  $("sEmpty").hidden=items.length>0;
+  $("sEmpty").hidden=items.length>0||curType===PANT_TYPE;
+  $("sSetupP").hidden=!(curType===PANT_TYPE&&!items.length);
   var tr=document.createElement("tr");
   ["Taille"].concat(colors).concat(["Total"]).forEach(function(h,i){
     var th=document.createElement("th");
@@ -1820,6 +1830,29 @@ $("addSize").addEventListener("click",function(){
   createRows(withSides(colors.map(function(c){return {taille:name,couleur:c,type:curType};}))).then(function(){
     return loadStock(false);
   }).catch(function(e){
+    setStockStatus("Erreur : "+e.message,true);
+    loadStock(true);
+  });
+});
+
+$("setupPant").addEventListener("click",function(){
+  var raw=prompt("Pointures des pantoufles ? Sépare-les par des virgules.","37, 38, 39, 40, 41, 42, 43, 44, 45");
+  var sizes=(raw||"").split(",").map(function(z){return z.trim().replace(/\s+/g,"").toUpperCase();}).filter(function(z,i,a){return z&&a.indexOf(z)===i;});
+  if(!sizes.length)return;
+  var pairs=[];
+  sizes.forEach(function(sz){PANT_COLORS.forEach(function(c){pairs.push({taille:sz,couleur:c,type:PANT_TYPE});});});
+  if(!confirm("Créer "+pairs.length+" lignes de stock ("+sizes.length+" pointures, "+PANT_COLORS.length+" couleurs), toutes à 0 ?\nCela prend un peu de temps."))return;
+  var btn=$("setupPant");
+  btn.disabled=true;
+  var n=0;
+  var chain=Promise.resolve();
+  pairs.forEach(function(p){
+    chain=chain.then(function(){
+      return api("POST","/stock",{taille:p.taille,couleur:p.couleur,type:p.type,qte:0});
+    }).then(function(){n++;setStockStatus("Création... "+n+"/"+pairs.length);});
+  });
+  chain.then(function(){btn.disabled=false;return loadStock(false);}).catch(function(e){
+    btn.disabled=false;
     setStockStatus("Erreur : "+e.message,true);
     loadStock(true);
   });
