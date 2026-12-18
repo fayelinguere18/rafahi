@@ -143,6 +143,7 @@ button.go:hover{background:#34503c}
 .arrbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .arrbar select{border:1px solid var(--line);background:#fff;border-radius:9px;padding:6px 10px;font:inherit;font-weight:600;cursor:pointer}
 .arrbar input[type=date]{border:1px solid var(--line);background:#fff}
+.qin{border:1px solid var(--line);background:#fff;border-radius:9px;padding:7px 12px;font:inherit;min-width:220px;flex:1 1 220px;max-width:340px}
 .badges{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 14px}
 .bd{border-radius:999px;padding:3px 12px;font-size:12px;font-weight:600}
 #login{max-width:360px;margin:12vh auto 0;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:26px 24px}
@@ -223,6 +224,8 @@ button.go:hover{background:#34503c}
           <button data-f="jour">À livrer aujourd'hui</button>
           <button data-f="impayees">Non payées</button>
         </div>
+        <input type="search" id="q" class="qin" placeholder="Rechercher un nom ou un numéro..." aria-label="Rechercher une cliente">
+        <span class="st" id="qInfo" style="margin-left:0"></span>
         <span class="st" id="st"></span>
       </div>
 
@@ -277,6 +280,9 @@ button.go:hover{background:#34503c}
         <div class="st" id="rWarn" style="margin:8px 0 0"></div>
       </div>
 
+      <div class="bar" style="margin:0 0 10px">
+        <input type="search" id="qM" class="qin" placeholder="Rechercher un nom ou un numéro..." aria-label="Rechercher une cliente">
+      </div>
       <div class="box">
         <table>
           <thead>
@@ -625,6 +631,19 @@ function ordersFor(t){
     return ca<cb?-1:ca>cb?1:0;
   });
 }
+var query="";
+function norm(t){return String(t||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");}
+function matchQ(o){
+  if(!query)return true;
+  var q=norm(query).trim();
+  if(!q)return true;
+  if(norm(o.cliente).indexOf(q)>=0)return true;
+  var qd=q.replace(/\D/g,"");
+  return !!qd&&String(o.telephone||"").replace(/\D/g,"").indexOf(qd)>=0;
+}
+function syncQ(){
+  ["q","qM"].forEach(function(id){var e=$(id);if(e&&e.value!==query)e.value=query;});
+}
 function ordersView(t){return ordersFor(t).filter(function(o){return inArr(o,vArr());});}
 function visible(o){
   if(filter==="jour")return o.date===todayStr()&&o.livraison!=="Livrée";
@@ -836,6 +855,7 @@ function renderHead(){
 }
 
 function renderOrders(){
+  syncQ();
   var m=isMast();
   $("viewNormal").hidden=m;
   $("viewMast").hidden=!m;
@@ -846,17 +866,24 @@ function renderOrders(){
   renderHead();
   var body=$("body");
   body.innerHTML="";
-  var all=ordersView(curType);
+  var all=query?ordersFor(curType):ordersView(curType);
   var list;
   if(sub==="avenir"){
-    list=all.filter(function(o){return o.livraison===AV;});
+    list=all.filter(function(o){return o.livraison===AV;}).filter(matchQ);
     list.forEach(function(o,i){body.appendChild(row(o,i+1,"avenir"));});
     $("empty").textContent="Aucune commande à venir.";
   }else{
-    list=all.filter(function(o){return o.livraison!==AV;}).filter(visible);
+    list=all.filter(function(o){return o.livraison!==AV;}).filter(query?matchQ:visible);
     list.forEach(function(o){body.appendChild(row(o,0,"livrer"));});
     $("empty").textContent="Aucune commande à afficher.";
   }
+  var info="";
+  if(query){
+    var other=ordersFor(curType).filter(function(o){return (o.livraison===AV)!==(sub==="avenir")&&matchQ(o);}).length;
+    info=list.length+" résultat"+(list.length>1?"s":"")+(other?" ("+other+" dans « "+(sub==="avenir"?"À livrer":"Commandes à venir")+" »)":"");
+    if(!list.length)$("empty").textContent="Aucun résultat pour cette recherche.";
+  }
+  $("qInfo").textContent=info;
   $("empty").hidden=list.length>0;
   summary();
 }
@@ -1118,8 +1145,9 @@ function renderMast(){
   mastHeader();
   var body=$("mBody");
   body.innerHTML="";
-  var list=mastFor();
+  var list=mastFor().filter(matchQ);
   list.forEach(function(o){body.appendChild(mrow(o));});
+  $("mEmpty").textContent=query?"Aucun résultat pour cette recherche.":"Aucune précommande pour le moment.";
   $("mEmpty").hidden=list.length>0;
   mastStats();
 }
@@ -2027,6 +2055,13 @@ $("arrNewOk").addEventListener("click",function(){
     setStatus("Arrivage n°"+n+" créé");
   }).catch(function(e){setStatus("Erreur : "+e.message,true);});
 });
+
+function onQ(e){
+  query=e.target.value;
+  renderOrders();
+}
+$("q").addEventListener("input",onQ);
+$("qM").addEventListener("input",onQ);
 
 function setCapture(on){
   $("app").className=on?"wrap cap":"wrap";
